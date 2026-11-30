@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Azure Cloud Ops Lab: Infrastructure as Code with Terraform | Farah Qistina</title>
-<meta name="description" content="I provisioned an Azure network, firewall rules, a Linux VM and private storage with Terraform from Azure Cloud Shell, and worked through real region-policy and VM-capacity problems along the way.">
+<title>Azure Cloud Ops Lab: Terraform and Monitoring | Farah Qistina</title>
+<meta name="description" content="I provisioned an Azure environment with Terraform, added Azure Monitor alerts, and automated a weekly server health report uploaded to Blob Storage with a managed identity.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230f766e'/><text x='50%' y='56%' text-anchor='middle' dominant-baseline='middle' font-family='Arial' font-weight='700' font-size='28' fill='white'>FQ</text></svg>">
 <link rel="stylesheet" href="../assets/writeup.css">
 </head>
@@ -12,13 +12,13 @@
 <nav><div class="in"><a class="logo" href="../index.html">Farah<span>.</span>sec</a><a class="back" href="../index.html#projects">← All projects</a></div></nav>
 <header class="hero"><div class="wrap">
   <div class="cat">// Cloud</div>
-  <h1>Azure Cloud Ops Lab: Infrastructure as Code with Terraform</h1>
-  <p class="sub">I provisioned a virtual network, firewall rules, a Linux VM and private storage on Azure with Terraform, working entirely from the browser, and solved the region and capacity problems that came up on the way.</p>
-  <div class="meta"><div><span>Type</span><b>Personal project</b></div><div><span>Platform</span><b>Microsoft Azure (Korea Central)</b></div><div><span>Status</span><b>Part 1 of 4 · in progress</b></div></div>
-  <div class="chips"><span class="chip">Azure</span><span class="chip">Terraform</span><span class="chip">Azure CLI</span><span class="chip">Cloud Shell</span><span class="chip">Bash</span><span class="chip">Ubuntu 24.04</span><span class="chip">Network security groups</span><span class="chip">nginx</span></div>
+  <h1>Azure Cloud Ops Lab: Terraform and Monitoring</h1>
+  <p class="sub">I provisioned a network, firewall rules, a Linux VM and private storage on Azure with Terraform, then added alerting and an automated weekly health report, working entirely from the browser.</p>
+  <div class="meta"><div><span>Type</span><b>Personal project</b></div><div><span>Platform</span><b>Microsoft Azure (Korea Central)</b></div><div><span>Status</span><b>Completed</b></div></div>
+  <div class="chips"><span class="chip">Azure</span><span class="chip">Terraform</span><span class="chip">Azure CLI</span><span class="chip">Cloud Shell</span><span class="chip">Bash</span><span class="chip">Ubuntu 24.04</span><span class="chip">Network security groups</span><span class="chip">Azure Monitor</span><span class="chip">Managed identity</span><span class="chip">cron</span></div>
 </div></header>
 <main><div class="wrap"><article>
-<div class="tldr"><b>Summary</b>A small but realistic cloud environment, defined in code: one Terraform configuration creates the network, firewall, server and storage, and one command destroys them again. I did everything in Azure Cloud Shell, so nothing was installed locally.</div>
+<div class="tldr"><b>Summary</b>A small but realistic cloud environment, defined in code and monitored: one Terraform configuration creates the network, firewall, server, storage and alerts, and one command destroys them again. A weekly Bash report records the server's health and stores it in Azure. I did everything in Azure Cloud Shell, so nothing was installed locally.</div>
 
 <h2>What I built</h2>
 <div class="flow">
@@ -59,6 +59,8 @@
   <tr><td><code>SkuNotAvailable</code> for Standard_B1s, then Standard_B2ats_v2</td><td>No capacity for those VM sizes in the region at the time</td><td>Kept every other resource and changed only the <code>vm_size</code> variable; Terraform re-created just the VM</td></tr>
   <tr><td>Arm size Standard_B2pts_v2 not offered</td><td>Not available to my subscription in that region</td><td>Extracted the list of offered B-series sizes from the error and tried small sizes in order until one deployed</td></tr>
   <tr><td><code>SecurityRuleInvalidAddressPrefix</code></td><td>A placeholder value was applied instead of a real IP</td><td>Filled the IP automatically from <code>curl ifconfig.me</code>; Azure rejected the bad change, so nothing broke</td></tr>
+  <tr><td><code>Missing required argument: principal_id</code></td><td>The role assignment needed the VM's managed identity ID, which didn't exist until the VM update was applied</td><td>Staged the apply: <code>terraform apply -target</code> for the VM first, then the full plan</td></tr>
+  <tr><td>Duplicate variable declaration</td><td>An append command ran twice</td><td>Trimmed the duplicate block and re-validated</td></tr>
   <tr><td>Terraform syntax error at the end of <code>main.tf</code></td><td>A heredoc end marker typed in lower case was saved into the file</td><td>Removed the stray line with <code>sed</code> and re-ran <code>terraform validate</code></td></tr>
 </table>
 
@@ -70,11 +72,38 @@
 </div>
 <p>After the rule change I got the fast "refused" response, which told me the network path was open and the next step was the web server on the VM.</p>
 
+<h2>4. Monitoring and alerting</h2>
+<p>I added an email action group and two Azure Monitor metric alerts to the same Terraform code: average CPU above 80% for 5 minutes, and available memory below 100 MB.</p>
+<pre><code><span class="k">criteria</span> {
+  metric_namespace = <span class="y">"Microsoft.Compute/virtualMachines"</span>
+  metric_name      = <span class="y">"Percentage CPU"</span>
+  aggregation      = <span class="y">"Average"</span>
+  operator         = <span class="y">"GreaterThan"</span>
+  threshold        = 80
+}</code></pre>
+<p>To test it, I loaded every vCPU with a 15-minute busy loop and pulled the metric with the Azure CLI:</p>
+<table>
+  <tr><th>Time (MYT)</th><th>Average CPU</th><th>What happened</th></tr>
+  <tr><td>22:59</td><td>0.26%</td><td>Idle baseline</td></tr>
+  <tr><td>23:01</td><td>94.2%</td><td>Load started</td></tr>
+  <tr><td>23:02 – 23:13</td><td>≈ 99.6%</td><td>Sustained load; alert fired and the email arrived</td></tr>
+  <tr><td>23:15</td><td>0.21%</td><td>Load ended; alert moved towards resolved</td></tr>
+</table>
+
+<h2>5. Automated health report</h2>
+<p>A Bash script on the VM collects uptime and load, CPU, memory, disk usage (with a warning above 80%), the top processes, service status, failed units, pending updates and failed SSH logins. Azure's built-in VM metrics come from the host, so disk usage inside the VM is read by the script instead of needing an extra agent.</p>
+<p>The script uploads each report to the private <code>reports</code> container. It authenticates with the VM's <b>managed identity</b>, so no keys are stored on the server, and that identity has <b>Storage Blob Data Contributor</b> on that one container only.</p>
+<pre><code><span class="c"># token from the VM's managed identity, then upload the report</span>
+TOKEN=$(curl -s -H Metadata:true <span class="y">"http://169.254.169.254/metadata/identity/oauth2/token?...resource=https://storage.azure.com/"</span> ...)
+curl -X PUT -T <span class="y">"$OUT"</span> -H <span class="y">"Authorization: Bearer $TOKEN"</span> -H <span class="y">"x-ms-blob-type: BlockBlob"</span> ...</code></pre>
+<p>cron runs it every Monday at 08:00 Malaysia time. I confirmed the schedule with a temporary 5-minute job before switching to the weekly one.</p>
+
 <h2>Security choices</h2>
 <ul>
   <li><b>SSH keys only:</b> password authentication is disabled on the VM.</li>
   <li><b>Least exposure:</b> inbound access is limited to one IP address, per port.</li>
   <li><b>Private storage:</b> anonymous blob access is off, HTTPS only, TLS 1.2 minimum.</li>
+  <li><b>No keys on the server:</b> the VM uploads reports with its managed identity, limited to one container.</li>
   <li><b>No secrets in Git:</b> state files and <code>terraform.tfvars</code> are git-ignored; the subscription ID comes from an environment variable.</li>
   <li><b>Cost control:</b> a budget alert, and <code>terraform destroy</code> at the end of each session.</li>
 </ul>
@@ -84,10 +113,11 @@
   <li>Infrastructure as code makes a failed deployment cheap: I changed one variable and Terraform rebuilt only the part that failed.</li>
   <li>Cloud subscriptions have guardrails (allowed regions, VM capacity) that you discover by reading error messages carefully.</li>
   <li>A timeout and a refused connection point to different layers, which narrows troubleshooting down quickly.</li>
+  <li>Host metrics and guest metrics are different: Azure sees CPU from outside the VM, but disk usage has to be read from inside it.</li>
+  <li>A managed identity with a narrowly scoped role is safer than storing storage keys on a server.</li>
 </ul></div>
 
-<h2>Next</h2>
-<p>This is Part 1 of a four-part cloud operations lab. Next: monitoring and performance reports (Azure Monitor + Bash), an access review and Azure Policy compliance check (PowerShell), and simulated incidents with runbooks.</p>
+
 
 <div class="next"><span><a href="network-security-labs.html">← Network Security Lab Series</a></span><span><a href="../index.html#projects">All projects →</a></span></div>
 </article></div></main>
