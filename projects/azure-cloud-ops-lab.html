@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Azure Cloud Ops Lab: Infrastructure as Code with Terraform | Farah Qistina</title>
+<meta name="description" content="I provisioned an Azure network, firewall rules, a Linux VM and private storage with Terraform from Azure Cloud Shell, and worked through real region-policy and VM-capacity problems along the way.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230f766e'/><text x='50%' y='56%' text-anchor='middle' dominant-baseline='middle' font-family='Arial' font-weight='700' font-size='28' fill='white'>FQ</text></svg>">
+<link rel="stylesheet" href="../assets/writeup.css">
+</head>
+<body>
+<nav><div class="in"><a class="logo" href="../index.html">Farah<span>.</span>sec</a><a class="back" href="../index.html#projects">← All projects</a></div></nav>
+<header class="hero"><div class="wrap">
+  <div class="cat">// Cloud</div>
+  <h1>Azure Cloud Ops Lab: Infrastructure as Code with Terraform</h1>
+  <p class="sub">I provisioned a virtual network, firewall rules, a Linux VM and private storage on Azure with Terraform, working entirely from the browser, and solved the region and capacity problems that came up on the way.</p>
+  <div class="meta"><div><span>Type</span><b>Personal project</b></div><div><span>Platform</span><b>Microsoft Azure (Korea Central)</b></div><div><span>Status</span><b>Part 1 of 4 · in progress</b></div></div>
+  <div class="chips"><span class="chip">Azure</span><span class="chip">Terraform</span><span class="chip">Azure CLI</span><span class="chip">Cloud Shell</span><span class="chip">Bash</span><span class="chip">Ubuntu 24.04</span><span class="chip">Network security groups</span><span class="chip">nginx</span></div>
+</div></header>
+<main><div class="wrap"><article>
+<div class="tldr"><b>Summary</b>A small but realistic cloud environment, defined in code: one Terraform configuration creates the network, firewall, server and storage, and one command destroys them again. I did everything in Azure Cloud Shell, so nothing was installed locally.</div>
+
+<h2>What I built</h2>
+<div class="flow">
+  <div class="n">Cloud Shell<small>Terraform + Azure CLI</small></div><div class="a">→</div>
+  <div class="n">Resource group<small>rg-cloudops</small></div><div class="a">→</div>
+  <div class="n">VNet 10.0.0.0/16<small>subnet 10.0.1.0/24</small></div><div class="a">→</div>
+  <div class="n">NSG firewall<small>SSH from my IP only</small></div><div class="a">→</div>
+  <div class="n">Ubuntu VM<small>SSH key login</small></div>
+</div>
+<table>
+  <tr><th>Resource</th><th>Purpose</th></tr>
+  <tr><td>Virtual network + subnet</td><td>Private address space for the workload (10.0.0.0/16, app subnet 10.0.1.0/24)</td></tr>
+  <tr><td>Network security group</td><td>Inbound firewall: SSH allowed from a single /32 address; everything else denied by default</td></tr>
+  <tr><td>Public IP + network interface</td><td>Static Standard-SKU IP so I can reach the VM</td></tr>
+  <tr><td>Linux VM (Ubuntu 24.04, B-series)</td><td>The server to maintain; password login disabled</td></tr>
+  <tr><td>Storage account + private container</td><td>Stores reports; TLS 1.2 minimum, HTTPS only, no anonymous access</td></tr>
+</table>
+<p>Every resource carries the same tags (project, owner, environment), so cost and ownership are easy to track.</p>
+
+<h2>1. Infrastructure as code</h2>
+<p>The configuration is split into <code>providers.tf</code>, <code>variables.tf</code>, <code>main.tf</code> and <code>outputs.tf</code>, with my own values in a git-ignored <code>terraform.tfvars</code>. The firewall rule shows the approach: the allowed source is a variable, so changing who can connect is a one-line edit.</p>
+<pre><code><span class="k">security_rule</span> {
+  name                       = <span class="y">"Allow-SSH-MyIP"</span>
+  priority                   = 100
+  direction                  = <span class="y">"Inbound"</span>
+  access                     = <span class="y">"Allow"</span>
+  protocol                   = <span class="y">"Tcp"</span>
+  destination_port_range     = <span class="y">"22"</span>
+  source_address_prefix      = var.my_ip   <span class="c"># a single /32 address</span>
+}</code></pre>
+<p>The workflow was always <code>terraform plan</code> first, so I could read exactly what would change before running <code>terraform apply</code>.</p>
+
+<h2>2. Troubleshooting log</h2>
+<p>Most of the learning came from things that didn't work the first time:</p>
+<table>
+  <tr><th>Problem</th><th>Cause</th><th>Fix</th></tr>
+  <tr><td><code>RequestDisallowedByAzure</code> when creating Cloud Shell storage</td><td>The student subscription has an Azure Policy that only allows certain regions; Southeast Asia wasn't one</td><td>Read the policy's <code>listOfAllowedLocations</code> parameter and moved to an allowed region</td></tr>
+  <tr><td><code>SkuNotAvailable</code> for Standard_B1s, then Standard_B2ats_v2</td><td>No capacity for those VM sizes in the region at the time</td><td>Kept every other resource and changed only the <code>vm_size</code> variable; Terraform re-created just the VM</td></tr>
+  <tr><td>Arm size Standard_B2pts_v2 not offered</td><td>Not available to my subscription in that region</td><td>Extracted the list of offered B-series sizes from the error and tried small sizes in order until one deployed</td></tr>
+  <tr><td><code>SecurityRuleInvalidAddressPrefix</code></td><td>A placeholder value was applied instead of a real IP</td><td>Filled the IP automatically from <code>curl ifconfig.me</code>; Azure rejected the bad change, so nothing broke</td></tr>
+  <tr><td>Terraform syntax error at the end of <code>main.tf</code></td><td>A heredoc end marker typed in lower case was saved into the file</td><td>Removed the stray line with <code>sed</code> and re-ran <code>terraform validate</code></td></tr>
+</table>
+
+<h2>3. Firewall testing: timeout vs. refused</h2>
+<p>To test the firewall I tried to reach the VM over HTTP before and after adding a port-80 rule. The two failures looked similar but meant different things:</p>
+<div class="grid2">
+  <div class="box"><h4>Connection timed out</h4><p>The packets are silently dropped, which means a firewall is blocking them.</p></div>
+  <div class="box"><h4>Connection refused (in ~60 ms)</h4><p>The packets reach the server, but nothing is listening on that port, so the fix is to start the service, not to change the firewall.</p></div>
+</div>
+<p>After the rule change I got the fast "refused" response, which told me the network path was open and the next step was the web server on the VM.</p>
+
+<h2>Security choices</h2>
+<ul>
+  <li><b>SSH keys only:</b> password authentication is disabled on the VM.</li>
+  <li><b>Least exposure:</b> inbound access is limited to one IP address, per port.</li>
+  <li><b>Private storage:</b> anonymous blob access is off, HTTPS only, TLS 1.2 minimum.</li>
+  <li><b>No secrets in Git:</b> state files and <code>terraform.tfvars</code> are git-ignored; the subscription ID comes from an environment variable.</li>
+  <li><b>Cost control:</b> a budget alert, and <code>terraform destroy</code> at the end of each session.</li>
+</ul>
+
+<h2>What I learned</h2>
+<div class="learned"><ul>
+  <li>Infrastructure as code makes a failed deployment cheap: I changed one variable and Terraform rebuilt only the part that failed.</li>
+  <li>Cloud subscriptions have guardrails (allowed regions, VM capacity) that you discover by reading error messages carefully.</li>
+  <li>A timeout and a refused connection point to different layers, which narrows troubleshooting down quickly.</li>
+</ul></div>
+
+<h2>Next</h2>
+<p>This is Part 1 of a four-part cloud operations lab. Next: monitoring and performance reports (Azure Monitor + Bash), an access review and Azure Policy compliance check (PowerShell), and simulated incidents with runbooks.</p>
+
+<div class="next"><span><a href="network-security-labs.html">← Network Security Lab Series</a></span><span><a href="../index.html#projects">All projects →</a></span></div>
+</article></div></main>
+<footer>© 2026 Farah Qistina Aleeya binti Mohd Fadhli · <a href="../index.html">Back to portfolio</a></footer>
+</body>
+</html>
