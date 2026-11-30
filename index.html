@@ -236,7 +236,7 @@ footer{padding:36px 0;text-align:center;color:var(--muted);font-size:13px}
       <div class="skills">
         <div class="skill-group"><h4>Offensive security</h4><div class="chips"><span class="chip">Kali Linux</span><span class="chip">Metasploit</span><span class="chip">Nmap</span><span class="chip">hping3</span><span class="chip">SQL injection</span><span class="chip">Pentest reporting</span></div></div>
         <div class="skill-group"><h4>Detection &amp; analysis</h4><div class="chips"><span class="chip">Snort</span><span class="chip">Suricata</span><span class="chip">Wireshark</span><span class="chip">Packet analysis</span><span class="chip">Log monitoring</span><span class="chip">Digital forensics (CTF)</span></div></div>
-        <div class="skill-group"><h4>Development &amp; cloud</h4><div class="chips"><span class="chip">React</span><span class="chip">TypeScript</span><span class="chip">Firebase</span><span class="chip">Cloudflare</span><span class="chip">Gemini API</span><span class="chip">Java / JSP</span><span class="chip">Python</span><span class="chip">Bash</span></div></div>
+        <div class="skill-group"><h4>Development &amp; cloud</h4><div class="chips"><span class="chip">React</span><span class="chip">TypeScript</span><span class="chip">Firebase</span><span class="chip">Azure</span><span class="chip">Terraform</span><span class="chip">Cloudflare</span><span class="chip">Gemini API</span><span class="chip">Java / JSP</span><span class="chip">Python</span><span class="chip">Bash</span></div></div>
         <div class="skill-group"><h4>Automation &amp; tools</h4><div class="chips"><span class="chip">Make (agentic AI)</span><span class="chip">Telegram Bot API</span><span class="chip">Google Sheets</span><span class="chip">VMware</span><span class="chip">Agile</span></div></div>
       </div>
     </div>
@@ -286,6 +286,7 @@ footer{padding:36px 0;text-align:center;color:var(--muted);font-size:13px}
       <button data-f="offense">Offensive security</button>
       <button data-f="defense">Detection &amp; defense</button>
       <button data-f="grc">GRC</button>
+      <button data-f="cloud">Cloud</button>
       <button data-f="ctf">CTF &amp; forensics</button>
       <button data-f="dev">Software &amp; AI</button>
     </div>
@@ -375,6 +376,17 @@ footer{padding:36px 0;text-align:center;color:var(--muted);font-size:13px}
           <h3>Network Security Lab Series</h3>
           <p>Crafted custom packets, fingerprinted a host with eight Nmap scan types, and analysed email and TLS traffic in Wireshark.</p>
           <div class="chips"><span class="chip">Python</span><span class="chip">Nmap</span><span class="chip">Wireshark</span><span class="chip">OpenSSL</span></div>
+          <div class="links"><span>Read write-up →</span></div>
+        </div>
+      </a>
+
+      <a class="card" href="projects/azure-cloud-ops-lab.html" data-c="cloud">
+        <div class="media code"><div><span class="c">$</span> terraform apply tfplan</div><div>+ vnet 10.0.0.0/16 · snet 10.0.1.0/24</div><div>+ nsg: <span class="y">22/tcp from my IP only</span></div><div>+ ubuntu vm · private storage</div><div><span class="c">Apply complete!</span></div></div>
+        <div class="body">
+          <div class="cat">Cloud · Personal project</div>
+          <h3>Azure Cloud Ops Lab: Terraform</h3>
+          <p>Provisioned a network, firewall rules, a Linux VM and private storage on Azure as code, and worked through region-policy and VM-capacity errors.</p>
+          <div class="chips"><span class="chip">Azure</span><span class="chip">Terraform</span><span class="chip">Azure CLI</span><span class="chip">Bash</span></div>
           <div class="links"><span>Read write-up →</span></div>
         </div>
       </a>
